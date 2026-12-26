@@ -284,6 +284,24 @@
   .sig-wrap.pad-locked .sig-canvas { opacity: 0.35; }
   .pad-lock-hint { margin-top: 6px; font-size: 12px; color: var(--muted); }
 
+  /* Let's Go (v11): lake or address box at the top of the form */
+  .dest-options { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .dest-options button {
+    background: #1c1c20; border: 1px solid var(--line-strong); color: var(--text);
+    border-radius: 8px; padding: 10px 14px; text-align: left; font: inherit; font-size: 15px; font-weight: 600;
+    cursor: pointer; min-height: 48px;
+  }
+  .dest-options button span { display: block; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .dest-options button span.dest-warn { color: #fbbf24; }
+  .dest-line { margin-top: 8px; font-size: 14px; line-height: 1.45; color: var(--muted); }
+  .dest-line.is-warn { color: #fbbf24; font-weight: 600; }
+  .dest-go {
+    display: flex; align-items: center; justify-content: center; width: 100%; min-height: 56px; margin-top: 12px;
+    border-radius: 8px; background: var(--red); color: #fff; text-decoration: none;
+    font-family: 'Barlow Condensed', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 1px;
+  }
+  .dest-go:not([href]) { background: #27272a; color: var(--muted); }
+
   /* New-version banner */
   .update-banner {
     position: fixed; top: 0; left: 0; right: 0; z-index: 999;
@@ -758,7 +776,7 @@
     .subhead { border-bottom-color: #e4e4e7; }
     .sig-wrap { background: #fff; border-color: #d4d4d8; }
     /* Transient advisory UI never prints */
-    .res-status, .day1-line, .sync-status, .booking-chips, .sig-status, .pad-lock-hint, .update-banner { display: none !important; }
+    .res-status, .day1-line, .sync-status, .booking-chips, .sig-status, .pad-lock-hint, .update-banner, .dest-card { display: none !important; }
     /* The early-possession flag is part of the record — print it loud */
     .early-note { background: #fff; color: #b45309; border: 2px solid #b45309; font-weight: 700; }
     .early-toggle span { color: #18181b; }
@@ -842,6 +860,19 @@
   </div>
 
   <div class="saved-indicator" id="saved-indicator">Saved ✓</div>
+
+  <!-- v11: where the pontoon is going. Type a lake or an address, tap Let's Go,
+       and that one place opens in Google Maps. No Google key, no map in here. -->
+  <div class="top-card dest-card" id="dest-card">
+    <div class="field">
+      <label for="dest">Where to? Lake or address</label>
+      <input type="text" id="dest" placeholder="Lake name or street address" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+      <input type="hidden" id="dest-id">
+      <div class="dest-line" id="dest-line" role="status" hidden></div>
+      <div class="dest-options" id="dest-options" hidden></div>
+    </div>
+    <a class="dest-go" id="dest-go" target="_blank" rel="noopener">Let's Go</a>
+  </div>
 
   <!-- Top fields -->
   <div class="top-card">
@@ -1750,7 +1781,7 @@
       sigs: {},
       marks: { out: [...marksData['diagram-out']], in: [...marksData['diagram-in']] }
     };
-    ['client', 'date', 'pontoon', 'booking', 'email', 'out-time', 'in-time', 'out-notes', 'in-notes', 'possession-date', 'day1-status', 'day1-due', 'reservation-notes'].forEach(id => {
+    ['client', 'date', 'pontoon', 'booking', 'email', 'out-time', 'in-time', 'out-notes', 'in-notes', 'possession-date', 'day1-status', 'day1-due', 'reservation-notes', 'dest', 'dest-id'].forEach(id => {
       const el = document.getElementById(id);
       if (el) state.inputs[id] = el.value;
     });
@@ -1814,6 +1845,7 @@
     updateDay1Line();
     updateCheckInLock();
     updateSigStatuses();
+    updateDest();
   }
 
   // The date field is auto-filled to today on every new rental, so a lone date
@@ -2095,11 +2127,332 @@
       .catch(() => { const box = document.getElementById('booking-chips'); if (box) box.hidden = true; });
   }
 
+  /* ---- LET'S GO (v11) ----------------------------------------------------------
+     One box at the top: a lake or an address. A lake opens the state's own pin
+     for its public access; anything else goes to Google Maps exactly as typed.
+     dest-id holds the picked access id, or 'typed' when the driver chose to use
+     the words as they are. The list is inside this file, so picking a lake works
+     with no signal. It never goes into the record or the customer's email.
+
+     The list is GENERATED. Its one source is data/accesses.json in the
+     public-access-app repo; run `node tools/build.mjs --form <this file>` there.
+     Row: [id, lake, access, other names, county, lat, lon, trailer ramp, pin confirmed] */
+  /* ACCESS LIST START (generated, do not edit by hand) */
+  const ACCESS_LIST = [
+["WAS01500","Acorn Lake","","","Becker",46.741213,-95.747971,1,1],
+["WAS02861","Adley Lake","","","Otter Tail",46.1326,-95.335731,1,1],
+["WAS01823","Anderson Lake","","","Otter Tail",46.464287,-95.993914,1,1],
+["WAS02869","Anna Lake","","","Otter Tail",46.340231,-95.867145,1,1],
+["WAS02988","Annie Battle Lake","","","Otter Tail",46.332013,-95.666438,0,1],
+["WAS02524","Bad Medicine Lake","","Lake Of The Valley","Becker",47.146545,-95.376269,1,1],
+["WAS01481","Bass Lake","north of Ponsford","","Becker",47.116099,-95.3773,1,1],
+["WAS01491","Bass Lake","northwest of Osage","","Becker",46.90738,-95.419209,1,1],
+["WAS01482","Bass Lake","east of White Earth","","Becker",47.10714,-95.74162,1,1],
+["WAS02866","Bass Lake","","","Otter Tail",46.288778,-95.871662,1,1],
+["WAS01820","Bear Lake","","","Otter Tail",46.686761,-95.414269,1,1],
+["WAS01854","Beers Lake","","","Otter Tail",46.517699,-95.941016,1,1],
+["WAS01483","Big Basswood Lake","","","Becker",47.07925,-95.328476,0,0],
+["WAS01499","Big Cormorant Lake","Northeast","","Becker",46.789645,-96.037985,1,1],
+["WAS01498","Big Cormorant Lake","West","","Becker",46.779091,-96.077827,1,1],
+["WAS01835","Big McDonald Lake","","","Otter Tail",46.59219,-95.77258,1,1],
+["WAS01971","Big Pine Lake","East","","Otter Tail",46.592479,-95.444122,1,1],
+["WAS01819","Big Pine Lake","North","","Otter Tail",46.639728,-95.513087,0,1],
+["WAS01970","Big Pine Lake","West","","Otter Tail",46.616357,-95.521755,1,1],
+["WAS01487","Big Rush Lake","","","Becker",47.005744,-95.411968,1,1],
+["WAS02526","Big Sugar Bush Lake","","Big Sugarbush","Becker",47.037619,-95.762508,1,1],
+["WAS02906","Bijou Lake","","Beseau","Becker",46.825165,-96.149777,1,0],
+["WAS01334","Blackbird Lake","Southwest","","Becker",46.930068,-95.614193,0,0],
+["WAS02528","Blackbird Lake","Northwest","","Becker",46.946214,-95.618187,1,1],
+["WAS01967","Blanche Lake","","","Otter Tail",46.357416,-95.64938,1,1],
+["WAS01964","Block Lake","","","Otter Tail",46.167454,-95.484896,1,1],
+["WAS02531","Blueberry Lake","","","Becker",46.838048,-95.223684,1,1],
+["WAS02865","Boedigheimer Lake","","","Otter Tail",46.511658,-95.587221,1,1],
+["WAS02525","Boot Lake","","","Becker",47.091764,-95.275359,1,1],
+["WAS01102","Boyer Lake","","Sand Beach","Becker",46.877384,-96.054387,1,1],
+["WAS01832","Brown Lake","","","Otter Tail",46.370844,-95.76023,0,1],
+["WAS01969","Buchanan Lake","","","Otter Tail",46.45828,-95.557492,1,1],
+["WAS01488","Buffalo Lake","","","Becker",46.965202,-95.765786,1,1],
+["WAS02527","Carman Lake","","","Becker",47.034966,-95.633372,1,1],
+["WAS01485","Cedar Lake","","Mielke","Becker",47.064283,-95.170866,1,1],
+["WAS02858","Chautauqua Lake","","Lye","Otter Tail",46.242159,-96.011441,1,1],
+["WAS01825","Clear Lake","","","Otter Tail",46.139519,-95.915125,1,1],
+["WAS01827","Clitherall Lake","","","Otter Tail",46.224021,-95.664704,1,1],
+["WAS01492","Cotton Lake","","","Becker",46.890739,-95.6838,1,1],
+["WAS01824","Crystal Lake","","","Otter Tail",46.620087,-95.965782,1,1],
+["WAS01957","Dayton Hollow Reservoir","","","Otter Tail",46.246722,-96.119873,1,1],
+["WAS01821","Dead Lake","North","","Otter Tail",46.513107,-95.760335,1,1],
+["WAS01833","Dead Lake","Southeast","","Otter Tail",46.471522,-95.69884,1,1],
+["WAS01831","Dead Lake","Southwest","","Otter Tail",46.443272,-95.806719,1,1],
+["WAS02466","Dead Lake","Wildlife Management Area","","Otter Tail",46.49525,-95.749051,1,1],
+["WAS01830","Deer Lake","","Axe Handle","Otter Tail",46.354337,-95.759986,1,1],
+["WAS03135","Detroit Lake","North","","Becker",46.805396,-95.818297,1,1],
+["WAS02993","Detroit Lake","Northeast","","Becker",46.805215,-95.815489,0,1],
+["WAS01496","Detroit Lake","Northwest","","Becker",46.80624,-95.852311,1,1],
+["WAS01495","Detroit Lake","South","","Becker",46.773651,-95.841651,1,1],
+["WAS02864","Devils Lake","","","Otter Tail",46.630014,-95.645296,1,1],
+["WAS01484","Dinner Lake","","","Becker",47.079066,-95.187244,1,1],
+["WAS01963","Donalds Lake","","","Otter Tail",46.420264,-95.560106,1,1],
+["WAS01501","Eagle Lake","","","Becker",46.722872,-95.74518,1,1],
+["WAS01822","Eagle Lake","","","Otter Tail",46.163103,-95.690582,1,1],
+["WAS02862","East Battle Lake","","","Otter Tail",46.312165,-95.552991,1,1],
+["WAS02863","East Leaf Lake","","","Otter Tail",46.398081,-95.406881,1,1],
+["WAS02882","East Lost Lake","","","Otter Tail",46.355107,-95.809742,0,1],
+["WAS02867","East Silent Lake","East","","Otter Tail",46.548192,-95.867271,1,1],
+["WAS01834","East Spirit Lake","","","Otter Tail",46.616773,-95.866769,1,1],
+["WAS02928","Elbow Lake","","Big Elbow","Becker",47.137993,-95.517516,1,1],
+["WAS01829","Elbow Lake","Bass Elbow","","Otter Tail",46.297044,-95.755955,1,1],
+["WAS01966","Ellingson Lake","","Bogen","Otter Tail",46.245494,-95.58055,1,1],
+["WAS01968","Ethel Lake","","","Otter Tail",46.363234,-95.61319,1,1],
+["WAS02347","Lake Eunice","","","Becker",46.74612,-95.969109,1,1],
+["WAS02511","Lake Fifteen","","","Clay",46.773718,-96.220966,1,1],
+["WAS01965","Fish Lake","near Parkers Prairie","","Otter Tail",46.133349,-95.383953,1,1],
+["WAS01828","Fish Lake","east of Fergus Falls","","Otter Tail",46.363993,-95.92095,1,1],
+["WAS01826","Fiske Lake","","","Otter Tail",46.254756,-95.791499,1,1],
+["WAS03045","Fladmark Lake","Maplewood State Park, small boats only","","Otter Tail",46.502498,-95.927902,1,0],
+["WAS02530","Floyd Lake","","","Becker",46.857048,-95.856217,1,1],
+["WAS02871","Franklin Lake","North","","Otter Tail",46.659761,-95.976331,1,1],
+["WAS02872","Franklin Lake","Northeast","","Otter Tail",46.653121,-95.961931,1,1],
+["WAS02868","German Lake","","","Otter Tail",46.266783,-95.856831,1,1],
+["WAS01493","Hanson Lake","","","Becker",46.88246,-95.662914,1,1],
+["WAS01490","Height of Land Lake","East","","Becker",46.902182,-95.586121,1,0],
+["WAS02529","Height of Land Lake","North","","Becker",46.916751,-95.602147,1,1],
+["WAS01489","Height of Land Lake","South","","Becker",46.86695,-95.591176,1,1],
+["WAS02870","Heilberger Lake","","","Otter Tail",46.427118,-95.950123,1,1],
+["WAS01836","Hoffman Lake","","West McDonald","Otter Tail",46.580646,-95.798394,1,1],
+["WAS01857","Hoot Lake","","","Otter Tail",46.300291,-96.032427,1,1],
+["WAS01494","Howe Lake","","","Becker",46.830797,-95.715555,0,0],
+["WAS02533","Hungry Lake","","","Becker",46.784604,-95.632149,1,1],
+["WAS01486","Hungry Man Lake","","","Becker",47.060659,-95.180434,1,1],
+["WAS00757","Lake Ida","","","Becker",46.740528,-96.094113,1,1],
+["WAS00745","Island Lake","","","Becker",46.935514,-95.518654,1,1],
+["WAS02611","Jewett Lake","","","Otter Tail",46.419552,-96.040749,1,1],
+["WAS01468","Johnson Lake","","","Otter Tail",46.180847,-95.847001,1,1],
+["WAS01469","Jolly Ann Lake","","","Otter Tail",46.151895,-95.769283,1,1],
+["WAS00741","Juggler Lake","","","Becker",47.120193,-95.459306,1,1],
+["WAS00744","Kane Lake","","Hemphill","Becker",47.099055,-95.180906,1,1],
+["WAS00750","Knutson Lake","","","Becker",46.857618,-95.18795,0,1],
+["WAS02384","LaBelle Lake","","East LaBelle","Becker",46.899569,-96.071625,1,1],
+["WAS02980","Lee Lake","","","Clay",46.865601,-96.256691,1,1],
+["WAS02614","Leek Lake","","Towbridge","Otter Tail",46.675358,-95.877809,1,1],
+["WAS00753","Leif Lake","","Leaf","Becker",46.794863,-96.034067,1,1],
+["WAS01175","Lida Lake","North","North Lida","Otter Tail",46.60499,-95.966765,1,1],
+["WAS01318","Lida Lake","South","South Lida","Otter Tail",46.528582,-95.975636,1,1],
+["WAS00742","Little Bass Lake","","","Becker",47.096929,-95.746819,0,0],
+["WAS00743","Little Bemidji Lake","","","Becker",47.093506,-95.57647,1,1],
+["WAS02386","Little Cormorant Lake","","","Becker",46.804785,-95.989801,1,1],
+["WAS00748","Little Floyd Lake","","","Becker",46.869598,-95.837073,1,1],
+["WAS00752","Little Long Lake","","","Becker",46.830276,-95.185022,1,1],
+["WAS02393","Little Mantrap Lake","","Little Man Trap","Becker",47.103099,-95.170201,1,1],
+["WAS01452","Little McDonald Lake","North","","Otter Tail",46.615151,-95.717298,1,1],
+["WAS01178","Little McDonald Lake","South","","Otter Tail",46.601258,-95.710321,1,1],
+["WAS00555","Little Pickerel Lake","","Pickle","Otter Tail",46.39035,-95.572413,1,1],
+["WAS01463","Little Pine Lake","East","","Otter Tail",46.625463,-95.541872,1,1],
+["WAS01459","Little Pine Lake","Southwest","","Otter Tail",46.622707,-95.572071,1,1],
+["WAS02383","Little Sugar Bush Lake","","","Becker",46.99612,-95.77386,1,1],
+["WAS03005","Little Toad Lake","","","Becker",46.839149,-95.558809,1,1],
+["WAS00639","Lizzie Lake","River landing","","Otter Tail",46.612384,-96.031727,0,1],
+["WAS01174","Lizzie Lake","West","","Otter Tail",46.629805,-96.032699,1,1],
+["WAS00751","Long Lake","Airport Park","","Becker",46.82462,-95.892895,1,1],
+["WAS01461","Long Lake","northwest of Ottertail","","Otter Tail",46.442404,-95.626457,0,1],
+["WAS01473","Long Lake","on Highway 228","","Otter Tail",46.656639,-95.776652,1,1],
+["WAS02518","Long Lake","east of Dalton","","Otter Tail",46.193189,-95.806053,1,1],
+["WAS01474","Long Lake","north of Fergus Falls","","Otter Tail",46.427222,-96.067155,1,1],
+["WAS01470","Loon Lake","","East Loon","Otter Tail",46.638232,-95.805379,1,1],
+["WAS02967","Lower Egg Lake","","","Becker",47.028414,-95.602225,1,1],
+["WAS03036","Many Point Lake","","","Becker",47.069051,-95.556594,1,1],
+["WAS02516","Marion Lake","","","Otter Tail",46.51981,-95.63874,1,1],
+["WAS02385","Marshall Lake","","","Becker",46.842322,-96.030551,1,1],
+["WAS02929","Mary Yellowhead Lake","","","Becker",47.019494,-95.680641,1,1],
+["WAS00755","Maud Lake","","","Becker",46.750285,-95.989681,1,1],
+["WAS02613","McDonald Lake","Seclusion Point","Big McDonald #2","Otter Tail",46.563866,-95.762132,1,1],
+["WAS00756","Meadow Lake","","Lind","Becker",46.755025,-95.876348,1,1],
+["WAS02388","Melissa Lake","Mac's Landing","","Becker",46.750828,-95.879737,1,1],
+["WAS03006","Middle Cormorant Lake","","","Becker",46.755916,-96.118765,1,1],
+["WAS03081","Middle Lake","","","Otter Tail",46.161032,-95.728044,1,1],
+["WAS02515","Middle Leaf Lake","","","Otter Tail",46.408086,-95.466142,1,1],
+["WAS01471","Molly Stark Lake","","","Otter Tail",46.315299,-95.677338,1,1],
+["WAS02387","Munson Lake","","Monson","Becker",46.787318,-95.892339,1,1],
+["WAS01462","Murphy Lake","","","Otter Tail",46.704471,-95.660223,1,1],
+["WAS02381","Net Lake","","","Becker",47.100156,-95.771238,1,1],
+["WAS01451","Nitche Lake","","","Otter Tail",46.601241,-95.474741,1,1],
+["WAS00643","North Turtle Lake","","","Otter Tail",46.311864,-95.809802,1,1],
+["WAS02519","Norway Lake","","","Otter Tail",46.312348,-95.87776,1,1],
+["WAS01179","Orwell Reservoir","","","Otter Tail",46.224631,-96.160653,1,1],
+["WAS01180","Otter Tail Lake","Pelican Bay","Pelican Bay","Otter Tail",46.41827,-95.58602,1,1],
+["WAS01466","Otter Tail Lake","Riverside","","Otter Tail",46.359087,-95.73293,1,1],
+["WAS01460","Otter Tail Lake","Riviera (North)","","Otter Tail",46.43881,-95.626078,1,1],
+["WAS02514","Otter Tail Lake","Sportsman (East)","","Otter Tail",46.418731,-95.587167,1,1],
+["WAS01472","Otter Tail Lake","West","","Otter Tail",46.367098,-95.742901,0,0],
+["WAS00103","Otter Tail River","Wannigan Road","","Becker",46.784757,-95.696211,0,1],
+["WAS02142","Otter Tail River","Diversion Dam","","Otter Tail",46.316976,-96.024429,0,1],
+["WAS01317","Otter Tail River","Highway 1","","Otter Tail",46.30991,-96.00961,0,1],
+["WAS01465","Otter Tail River","Highway 210","","Otter Tail",46.280758,-95.980989,0,1],
+["WAS02520","Otter Tail River","Highway 72, Riverside","","Otter Tail",46.358665,-95.73372,1,1],
+["WAS02517","Otter Tail River","Mount Faith Avenue","","Otter Tail",46.285017,-96.049034,0,1],
+["WAS00559","Otter Tail River","Phelps Mill","","Otter Tail",46.382167,-95.821018,0,1],
+["WAS03087","Otter Tail River","Riverside Park","","Otter Tail",46.72568,-95.696997,0,1],
+["WAS00558","Otter Tail River","Taplin Gorge, Friberg Dam","","Otter Tail",46.382627,-96.020628,0,1],
+["WAS01106","Otter Tail River Reservoir","Robert Hannah Recreation Area","","Otter Tail",46.279274,-96.084268,1,1],
+["WAS01176","Paul Lake","","","Otter Tail",46.603958,-95.697666,1,1],
+["WAS00754","Pearl Lake","","","Becker",46.770375,-95.941702,1,1],
+["WAS01464","Pebble Lake","","","Otter Tail",46.256076,-96.038113,1,1],
+["WAS01467","Pelican Lake","East","","Otter Tail",46.701877,-95.960049,1,1],
+["WAS01177","Pelican Lake","West","","Otter Tail",46.695689,-96.076043,1,1],
+["WAS00749","Perch Lake","","","Becker",46.844052,-95.709286,1,1],
+["WAS03097","Pickerel Lake","near Snellman","","Becker",46.866846,-95.399669,0,0],
+["WAS00747","Pickerel Lake","northeast of Detroit Lakes","Pickeral","Becker",46.876263,-95.740646,1,1],
+["WAS02612","Pickerel Lake","","","Otter Tail",46.420817,-95.801973,1,1],
+["WAS00746","Pine Lake","","","Becker",46.911068,-95.65831,1,1],
+["WAS00831","Pleasant Lake","North","","Otter Tail",46.35777,-95.884134,1,0],
+["WAS01901","Pleasant Lake","North, carry-in side","","Otter Tail",46.357298,-95.879056,0,1],
+["WAS00819","Portage Lake","","","Otter Tail",46.414484,-95.5231,1,1],
+["WAS00826","Prairie Lake","","","Otter Tail",46.587651,-96.071838,1,1],
+["WAS02269","Red River","MB Johnson Park","","Clay",46.913924,-96.757682,1,1],
+["WAS00161","Rice Lake","Southeast","","Becker",46.917448,-95.576046,1,1],
+["WAS02031","Rice Lake","West","","Becker",46.926942,-95.584364,1,0],
+["WAS02262","Rice Lake","","","Otter Tail",46.671109,-95.691281,1,1],
+["WAS00160","Rock Lake","","","Becker",46.918524,-95.764317,1,1],
+["WAS00836","Rose Lake","","","Otter Tail",46.682054,-95.762745,1,1],
+["WAS00402","Round Lake","","","Becker",47.02769,-95.5421,1,1],
+["WAS00820","Round Lake","southeast of Richville","","Otter Tail",46.486795,-95.57718,1,1],
+["WAS00832","Round Lake","Maine area","Maine","Otter Tail",46.419762,-95.834727,1,1],
+["WAS00824","Round Lake","west of Dent","","Otter Tail",46.556073,-95.786669,1,1],
+["WAS00821","Rush Lake","East","","Otter Tail",46.49256,-95.481729,1,1],
+["WAS02419","Rush Lake","West","","Otter Tail",46.476162,-95.572864,1,1],
+["WAS02263","Rush Lake","southwest of Fergus Falls","","Otter Tail",46.254757,-96.150057,0,0],
+["WAS00166","Sallie Lake","","","Becker",46.784229,-95.885934,1,1],
+["WAS00812","Sand Lake","","","Clay",46.866195,-96.183247,0,1],
+["WAS02034","Sauers Lake","","","Becker",46.721945,-95.884175,1,1],
+["WAS00838","Scalp Lake","","Lake Seven","Otter Tail",46.699255,-95.779459,1,1],
+["WAS00828","Sewell Lake","","","Otter Tail",46.147601,-95.810085,1,1],
+["WAS02029","Shell Lake","","","Becker",46.947273,-95.485817,1,1],
+["WAS02032","Shipman Lake","","","Becker",46.855667,-95.208415,1,1],
+["WAS01900","Silver Lake","","","Clay",46.832478,-96.326385,1,1],
+["WAS02420","Silver Lake","","","Otter Tail",46.703584,-95.660024,1,1],
+["WAS00163","Sivertson Lake","","Sieverson","Becker",46.883528,-95.527641,1,1],
+["WAS00837","Six Lake","","","Otter Tail",46.700978,-95.780293,1,1],
+["WAS02971","Sockeye Lake","","","Becker",47.076961,-95.366637,1,1],
+["WAS02259","South Turtle Lake","","","Otter Tail",46.286632,-95.790186,1,1],
+["WAS00816","Spitzer Lake","","","Otter Tail",46.137888,-95.634601,1,1],
+["WAS02028","St. Clair Lake","","Saint Clair","Becker",47.020701,-95.818767,1,1],
+["WAS00829","Stalker Lake","","","Otter Tail",46.201237,-95.810373,1,1],
+["WAS02257","Star Lake","East, Quiram","","Otter Tail",46.529753,-95.781569,1,1],
+["WAS00825","Star Lake","North, Highway 108","","Otter Tail",46.545517,-95.818405,1,1],
+["WAS00104","Straight Lake","","","Becker",46.921944,-95.251701,1,1],
+["WAS02027","Strawberry Lake","","","Becker",47.057519,-95.700555,1,1],
+["WAS00817","Stuart Lake","","","Otter Tail",46.281757,-95.573329,1,1],
+["WAS02258","Swan Lake","","","Otter Tail",46.222196,-95.996825,1,1],
+["WAS02261","Sybil Lake","","","Otter Tail",46.62015,-95.789365,1,1],
+["WAS00835","Tamarac Lake","","Tamarack","Otter Tail",46.655239,-96.079462,1,1],
+["WAS00159","Tamarack Lake","East","North Tamarack","Becker",46.935986,-95.653769,1,1],
+["WAS02030","Tamarack Lake","North","North Tamarack","Becker",46.950129,-95.677104,1,1],
+["WAS00158","Tamarack Lake","Southeast","North Tamarack","Becker",46.909406,-95.667477,1,1],
+["WAS00827","Ten Mile Lake","","Tenmile","Otter Tail",46.12316,-95.949501,1,1],
+["WAS02272","Third Silver Lake","","","Otter Tail",46.31433,-95.734956,1,1],
+["WAS00403","Tilde Lake","","Stock","Becker",47.006268,-96.191288,1,1],
+["WAS00162","Toad Lake","","","Becker",46.845729,-95.491389,1,1],
+["WAS00167","Town Lake","","","Becker",46.725084,-95.708243,1,1],
+["WAS02033","Turtle Lake","","","Becker",46.784882,-96.170576,1,1],
+["WAS03047","Twentyone Lake","Maplewood State Park","Twenty-one","Otter Tail",46.493213,-95.988314,0,1],
+["WAS00856","Twin Lake","","Twin s","Otter Tail",46.405283,-95.768189,1,1],
+["WAS00404","Two Inlets Lake","","","Becker",47.030724,-95.207157,1,0],
+["WAS00165","Upper Cormorant Lake","","","Becker",46.763741,-96.128346,1,1],
+["WAS02968","Upper Egg Lake","","","Becker",47.038524,-95.607769,1,1],
+["WAS00405","Waboose Lake","","","Becker",47.023871,-95.588026,1,1],
+["WAS02260","Walker Lake","","","Otter Tail",46.445293,-95.687356,1,1],
+["WAS00830","Wall Lake","","","Otter Tail",46.286274,-95.968017,1,1],
+["WAS02418","West Battle Lake","East","","Otter Tail",46.300332,-95.59573,1,1],
+["WAS00823","West Battle Lake","West","","Otter Tail",46.296794,-95.712766,1,1],
+["WAS00818","West Leaf Lake","","","Otter Tail",46.40983,-95.472294,1,1],
+["WAS02421","West Lost Lake","","","Otter Tail",46.381451,-95.862271,1,1],
+["WAS00834","West McDonald Lake","","","Otter Tail",46.580499,-95.797884,1,1],
+["WAS00822","West Red River Lake","","Otter Tail River","Otter Tail",46.388634,-95.991198,1,1],
+["WAS00833","West Silent Lake","East","","Otter Tail",46.547735,-95.868274,1,1],
+["WAS02271","West Silent Lake","West","","Otter Tail",46.547677,-95.89436,0,0],
+["WAS00401","White Earth Lake","","","Becker",47.141855,-95.747002,1,1],
+["WAS00406","Winter Lake","","Lost","Becker",47.021665,-95.64156,1,1],
+["WAS00164","Wolf Lake","","","Becker",46.819422,-95.360951,1,1],
+["WAS00858","Wright Lake","","Stump","Otter Tail",46.296619,-96.019866,0,0]
+];
+  /* ACCESS LIST END */
+  const MAPS_GO = 'https://www.google.com/maps/dir/?api=1&destination=';
+
+  function destPlain(s) {
+    return String(s).toLowerCase().replace(/[^a-z0-9 ]+/g, '')
+      .replace(/\b(lake|lk|the|public|access|landing|county)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function destName(a) { return a[1] + (a[2] ? ', ' + a[2] : ''); }
+  function destMatches(text) {
+    if (/^\s*\d/.test(text)) return [];            // starts with a house number: an address
+    const q = destPlain(text);
+    if (q.length < 2) return [];
+    const words = q.split(' ');
+    return ACCESS_LIST
+      .filter(a => {
+        const hay = ' ' + destPlain(a[1] + ' ' + a[2] + ' ' + a[3] + ' ' + a[4]);
+        return words.every(w => hay.includes(' ' + w));
+      })
+      .sort((a, b) => destPlain(b[1]).startsWith(q) - destPlain(a[1]).startsWith(q));
+  }
+  function pickDest(id, text) {
+    document.getElementById('dest').value = text;
+    document.getElementById('dest-id').value = id;
+    updateDest();
+    markDirty();
+    autoSave();
+  }
+  function updateDest() {
+    const box = document.getElementById('dest-options');
+    const line = document.getElementById('dest-line');
+    const go = document.getElementById('dest-go');
+    const text = document.getElementById('dest').value.trim();
+    const id = document.getElementById('dest-id').value;
+    const say = (msg, warn) => {
+      line.textContent = msg; line.hidden = !msg; line.classList.toggle('is-warn', !!warn);
+    };
+    const aim = place => { if (place) go.href = MAPS_GO + encodeURIComponent(place); else go.removeAttribute('href'); };
+    box.textContent = '';
+    box.hidden = true;
+    if (!text) { aim(''); say(''); return; }
+
+    const matches = id ? [] : destMatches(text);
+    // One lake, one access, name typed in full: no need to make the driver tap it
+    const sure = matches.length === 1 && destPlain(matches[0][1]) === destPlain(text) ? matches[0] : null;
+    const a = sure || ACCESS_LIST.find(x => x[0] === id);
+    if (a) {
+      aim(a[5] + ',' + a[6]);
+      const warn = [a[7] ? '' : 'Carry-in only, no trailer ramp.', a[8] ? '' : 'This pin is not confirmed. Check it before you drive.'].filter(Boolean);
+      say([destName(a) + ', ' + a[4] + ' County.'].concat(warn).join(' '), warn.length);
+      return;
+    }
+    if (!matches.length || isLocked()) { aim(text); say('Google Maps will look up what you typed.'); return; }
+
+    aim('');
+    say('Tap the access you want.');
+    matches.slice(0, 8).forEach(m => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = destName(m);
+      const sub = document.createElement('span');
+      sub.textContent = m[4] + ' County, ' + (m[7] ? 'trailer ramp' : 'no trailer ramp') + (m[8] ? '' : ', pin not confirmed');
+      sub.classList.toggle('dest-warn', !m[7] || !m[8]);
+      btn.appendChild(sub);
+      btn.addEventListener('click', () => pickDest(m[0], destName(m)));
+      box.appendChild(btn);
+    });
+    const other = document.createElement('button');
+    other.type = 'button';
+    other.textContent = 'Look up "' + text + '" in Google Maps';
+    other.addEventListener('click', () => pickDest('typed', text));
+    box.appendChild(other);
+    box.hidden = false;
+  }
+
   /* ---- STALE-TAB UPDATE CHECK ---------------------------------------------------
      Phone tabs run old code for DAYS. The backend advertises the latest
      shipped form build; an older tab gets a can't-miss reload banner. Checked
      on load and whenever the tab becomes visible (throttled). */
-  const FORM_BUILD = 10;
+  const FORM_BUILD = 11;
   let lastUpdateCheck = 0;
   function checkForUpdate() {
     if (!webhookConfigured()) return;
@@ -2724,6 +3077,7 @@
     document.getElementById('finalize-btn').hidden = locked;
     document.getElementById('unlock-btn').hidden = !locked;
     if (locked) document.getElementById('res-status').hidden = true;
+    updateDest();
   }
 
   function finalizeRental() {
@@ -2820,7 +3174,7 @@
 
   /* ---- RENTAL SESSION MANAGEMENT --------------------------------------------- */
   function clearForm() {
-    ['client', 'date', 'pontoon', 'booking', 'email', 'out-time', 'in-time', 'out-notes', 'in-notes', 'possession-date', 'day1-status', 'day1-due', 'reservation-notes'].forEach(id => {
+    ['client', 'date', 'pontoon', 'booking', 'email', 'out-time', 'in-time', 'out-notes', 'in-notes', 'possession-date', 'day1-status', 'day1-due', 'reservation-notes', 'dest', 'dest-id'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.value = '';
     });
@@ -2849,6 +3203,7 @@
     updateDay1Line();
     updateCheckInLock();
     updateSigStatuses();
+    updateDest();
   }
 
   // v10: reset to a fresh blank rental WITHOUT flushing the outgoing form
@@ -3054,6 +3409,15 @@
     });
     // Reservation advisory check on the client name
     document.getElementById('client').addEventListener('input', scheduleReservationCheck);
+    // Let's Go: typing drops any earlier pick, then the list and the link follow
+    document.getElementById('dest').addEventListener('input', () => {
+      document.getElementById('dest-id').value = '';
+      updateDest();
+    });
+    // The Go key on the phone keyboard only puts the keyboard away; Let's Go opens Maps
+    document.getElementById('dest').addEventListener('keydown', e => {
+      if (e.key === 'Enter') e.currentTarget.blur();
+    });
     // FareHarbor link follows the booking field
     document.getElementById('booking').addEventListener('input', updateBookingLink);
     // Early-possession flag: manual toggle for text-arranged deliveries, and
