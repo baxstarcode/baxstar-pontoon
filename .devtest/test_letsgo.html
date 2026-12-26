@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>Let's Go box tests</title></head>
+<body>
+<div id="out">RUNNING</div>
+<div id="frames"></div>
+<script>
+// Let's Go box (form build 11). Build the variants first (build_test_forms.sh),
+// then open http://localhost:8001/test_letsgo.html from a server rooted in .devtest/.
+// Uses form_phase2.html (no backend URL). No real customer data in here.
+const results = [];
+const t = (name, pass, info) => results.push((pass ? 'PASS' : 'FAIL') + ' | ' + name + (info !== undefined ? ' | ' + String(info).slice(0, 200) : ''));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let frame = null;
+async function open(clear) {
+  if (frame) frame.remove();
+  if (clear) localStorage.clear();
+  frame = document.createElement('iframe');
+  frame.style.cssText = 'width:390px;height:844px;border:0';
+  frame.src = 'form_phase2.html';
+  document.getElementById('frames').appendChild(frame);
+  await new Promise(r => frame.addEventListener('load', r, { once: true }));
+  frame.contentWindow.addEventListener('error', e => t('no script error', false, e.message));
+  await sleep(200);
+  return frame.contentWindow;
+}
+(async () => {
+  try {
+    let w = await open(true), d = w.document;
+    const $ = id => d.getElementById(id);
+    const type = s => { $('dest').value = s; $('dest').dispatchEvent(new w.Event('input', { bubbles: true })); };
+    const href = () => $('dest-go').getAttribute('href');
+    const opts = () => [...d.querySelectorAll('#dest-options button')];
+    const list = w.eval('ACCESS_LIST');
+    const row = (lake, acc) => list.find(a => a[1] === lake && (acc === undefined || a[2] === acc));
+    const maps = q => 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(q);
+
+    t('list: 234 accesses, ids unique', list.length === 234 && new Set(list.map(a => a[0])).size === 234, list.length);
+    t('list: every pin is inside the 3 counties', list.every(a => a[5] > 46.05 && a[5] < 47.2 && a[6] > -96.9 && a[6] < -95.1));
+    t('box is the first field on the form', d.querySelector('.top-card').id === 'dest-card');
+    t('blank: button has no link', href() === null && $('dest-options').hidden);
+
+    type('cotton lake');
+    const cot = row('Cotton Lake');
+    t('full name, one access: goes straight to its pin', href() === maps(cot[5] + ',' + cot[6]) && $('dest-options').hidden, href());
+    type('Cotton');
+    t('lake name without the word lake works too', href() === maps(cot[5] + ',' + cot[6]));
+
+    type('pelican lake');
+    t('several accesses: asks first, no link yet', href() === null && opts().length >= 3, opts().map(b => b.textContent).join(' / '));
+    t('each choice shows its county', opts().slice(0, -1).every(b => /County/.test(b.textContent)));
+    const west = row('Pelican Lake', 'West');
+    opts().find(b => /^Pelican Lake, West/.test(b.textContent)).click();
+    t('picked access links by its pin', href() === maps(west[5] + ',' + west[6]) && $('dest').value === 'Pelican Lake, West', href());
+    await sleep(700);
+    const saved = JSON.stringify(Object.values({ ...localStorage }));
+    t('pick is saved with the rental', saved.includes(west[0]));
+
+    w = await open(false); d = w.document;
+    t('after a reload the pick and the link are still there', $('dest').value === 'Pelican Lake, West' && href() === maps(west[5] + ',' + west[6]), $('dest').value);
+    type('Pelican Lake, Wes');
+    t('editing the words drops the old pick', $('dest-id').value === '' && href() === null);
+
+    type('100 Example Road, Detroit Lakes MN');
+    t('street address goes to Google Maps as typed', href() === maps('100 Example Road, Detroit Lakes MN') && $('dest-options').hidden, href());
+    type('Fair Hills Resort');
+    t('a place that is not in the list goes as typed', href() === maps('Fair Hills Resort'));
+    type('long lake');
+    opts().pop().click();
+    t('driver can use the typed words instead of the list', href() === maps('long lake') && $('dest-options').hidden, href());
+
+    type('knutson lake');
+    t('carry-in access is labeled', /no trailer ramp/i.test($('dest-line').textContent) && !!href(), $('dest-line').textContent);
+    type('two inlets');
+    t('unconfirmed pin says so', /not confirmed/i.test($('dest-line').textContent), $('dest-line').textContent);
+    type('<img src=x onerror=1> lake');
+    t('typed markup stays text', !d.querySelector('#dest-options img') && !d.querySelector('#dest-line img'));
+
+    type('100 Example Road, Detroit Lakes MN');
+    const pay = w.eval("JSON.stringify(buildPayload({ id: 'x', state: serializeState() }))");
+    t('address stays out of the filed record and the customer copy', !pay.includes('Example Road'));
+    t('address stays out of the page link', !w.location.href.includes('Example'));
+    w.eval('setLocked(true)');
+    t('locked record: box is off, link still works', $('dest').disabled && href() === maps('100 Example Road, Detroit Lakes MN'));
+    type('pelican lake');
+    t('locked record: no choices offered', $('dest-options').hidden);
+    w.eval('setLocked(false)');
+
+    // A rental saved before build 11 has no lake in it
+    w.eval("applyState({ inputs: { client: 'Old Draft' } })");
+    w.eval('startBlank()');
+    t('new rental starts with an empty box', $('dest').value === '' && $('dest-id').value === '' && href() === null);
+
+    const gs = await (await fetch('../backend/Code.gs').catch(() => ({ text: () => '' }))).text();
+    if (/formBuild/.test(gs)) t('form and backend say the same build', new RegExp('formBuild: ' + w.eval('FORM_BUILD') + ',').test(gs));
+  } catch (e) { t('harness', false, e.stack); }
+  const fail = results.filter(r => !r.startsWith('PASS')).length;
+  document.getElementById('out').innerText = results.join('\n') + '\nTOTAL ' + (results.length - fail) + ' passed, ' + fail + ' failed/other';
+  document.title = 'TESTS-DONE';
+})();
+</script>
+</body>
+</html>

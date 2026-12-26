@@ -31,6 +31,9 @@ GitHub Pages serves this repo, so any section can be previewed live at
 
 - **`baxstar_pontoon_form.html`** — mobile-first check-out/check-in form used at rental handoff: client + unit details, safety checklist, condition checklist, tap-to-mark damage diagram, signatures, multi-rental session manager. Served via GitHub Pages.
 - Syncs to the Google Apps Script backend (below). Supports multiple devices editing the same rental.
+- **Let's Go box (form build 11)** — first field on the form: type a lake or an address, tap Let's Go, and that one place opens in Google Maps through a plain Maps link (no Google key). A lake uses the pin of its public access; anything else goes as typed. It is saved with the rental draft but stays out of the filed record and the customer's email.
+- **Where the lake list lives:** the 234 accesses inside the form are generated. The one source is `data/accesses.json` in the `public-access-app` repo (Becker, Clay and Otter Tail counties). Change it there, then run `node tools/build.mjs --form <path to this form>`. Access locations: Minnesota Department of Natural Resources, provided as is.
+- **Shipping build 11:** publish the form and `backend/Code.gs` (`formBuild: 11`) together. A phone still on build 10 drops the box from a shared draft when it saves.
 
 ## 3. Backend (`backend/Code.gs`)
 
@@ -44,7 +47,7 @@ After deploying, verify the backend version string matches the reports (e.g., `p
 
 ## 4. Tests (`.devtest/`)
 
-Test harness for the form and backend: `run_phase3_backend_tests.sh` plus browser suites (`test_current.html`, `test_phase2.html`, `race_test.html`). Generated artifacts (build outputs, logs, reports) are untracked via `.gitignore`. Run the browser suites by opening them locally; run backend tests via the shell script.
+Test harness for the form and backend: `run_phase3_backend_tests.sh` plus browser suites (`test_current.html`, `test_phase2.html`, `race_test.html`, `test_letsgo.html`). Generated artifacts (build outputs, logs, reports) are untracked via `.gitignore`. Run the browser suites by opening them locally; run backend tests via the shell script.
 
 ## 5. Assets
 
